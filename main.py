@@ -3,8 +3,8 @@ from dotenv import load_dotenv
 from openai import OpenAI
 import argparse
 from prompts import system_prompt
-from call_function import available_functions
-import json
+from call_function import available_functions, call_function
+import sys
 
 
 def main():
@@ -24,25 +24,40 @@ def main():
         {"role": "system", "content": system_prompt},
         {"role": "user", "content": args.user_prompt},
     ]
-    response = client.chat.completions.create(
-        model="openrouter/free",
-        messages=messages,
-        tools=available_functions,
-    )
-    message = response.choices[0].message
-    if args.verbose:
-        if response.usage is None:
-            raise RuntimeError("Failed response")
-        print(f"User prompt: {args.user_prompt}")
-        print(f"Prompt tokens: {response.usage.prompt_tokens}")
-        print(f"Response tokens: {response.usage.completion_tokens}")
+    x = 0
+    while True:
+        response = client.chat.completions.create(
+            model="openrouter/free",
+            messages=messages,
+            tools=available_functions,
+        )
+        message = response.choices[0].message
+        messages.append(message)
 
-    if not message.tool_calls:
-        print(message.content)
-    else:
-        for tool_call in message.tool_calls:
-            function_args = json.loads(tool_call.function.arguments or "{}")
-            print(f"Calling function: {tool_call.function.name}({function_args})")
+        message = response.choices[0].message
+        if args.verbose:
+            if response.usage is None:
+                raise RuntimeError("Failed response")
+            print(f"User prompt: {args.user_prompt}")
+            print(f"Prompt tokens: {response.usage.prompt_tokens}")
+            print(f"Response tokens: {response.usage.completion_tokens}")
+
+        if not message.tool_calls:
+            print(message.content)
+            return
+
+        else:
+            for tool_call in message.tool_calls:
+                result_msg = call_function(tool_call, verbose=args.verbose)
+                if not result_msg["content"]:
+                    raise Exception("Empty content")
+                if args.verbose:
+                    print(f"-> {result_msg['content']}")
+                messages.append(result_msg)
+        x += 1
+        if x == 20:
+            print("Memory limit reached")
+            sys.exit(1)
 
 
 if __name__ == "__main__":
